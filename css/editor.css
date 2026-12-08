@@ -253,3 +253,6 @@ input.is-domestic { border-color: #c62828 !important; box-shadow: 0 0 0 2px rgba
 .sum-notes ul { margin: 0; padding-left: 1.2em; }
 .sum-notes li { margin: 2px 0; line-height: 1.5; }
 .ed-actions .btn-plan { padding-left: 10px; padding-right: 10px; }
+
+/* 版本號移到頁首標題旁 */
+.build-ver-top{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;vertical-align:middle}
