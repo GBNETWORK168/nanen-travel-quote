@@ -199,8 +199,10 @@
     return Number(life && life.childOh1Wan) === 120 ? 120 : 60;
   }
 
-  /** 人壽旅遊地區：亞洲14國才可附 OAA。優先用報價上的 lifeRegion，否則猜目的地。 */
+  /** 人壽旅遊地區：亞洲14國才可附 OAA。
+   *  目的地文字判斷為非亞洲14國時一律 other（舊資料殘留 asia14 也一樣）；否則用報價上的 lifeRegion，再不然猜目的地。 */
   function lifeRegionOf(quote) {
+    if (global.LIFE_RATES && LIFE_RATES.resolveLifeRegion) return LIFE_RATES.resolveLifeRegion(quote);
     if (quote && (quote.lifeRegion === 'asia14' || quote.lifeRegion === 'other')) return quote.lifeRegion;
     if (global.LIFE_RATES && LIFE_RATES.guessLifeRegion) return LIFE_RATES.guessLifeRegion(quote && quote.destination);
     return quote && quote.lifeRegion ? quote.lifeRegion : '';
@@ -240,6 +242,17 @@
       L.premium = num(life.premium);
     } else {
       L.at1 = L.oh1 = L.mr = L.hospital = L.outpatient = L.er = L.premium = 0; L.oaa = false;
+    }
+    // 舊分享連結：存的人壽保費若剛好是「含 OAA 表價」，但本地區／本方案不含 OAA → 顯示扣掉 OAA 天數費用後的金額
+    // （只在存值＝含 OAA 表價時才扣；已扣過或手填的其他金額不動，也不改寫原資料）
+    if (L.enabled && isSet(life.premium) && global.LIFE_RATES && LIFE_RATES.lookupLifePremium) {
+      try {
+        var lk = LIFE_RATES.lookupLifePremium(quote, plan);
+        if (lk && lk.found && lk.oaa === false && lk.oaaFee > 0 && num(life.premium) === lk.premium + lk.oaaFee) {
+          L.premium = lk.premium;
+          L.oaaStripped = lk.oaaFee;
+        }
+      } catch (e) {}
     }
     var P = { enabled: prop.enabled !== false };
     // 產險 DM：「※針對未滿15足歲之被保險人，本保險契約無提供意外死亡之喪葬費用保險金。」兒童方案身故及失能為「-」

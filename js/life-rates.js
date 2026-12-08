@@ -61,6 +61,18 @@
     '仰光', '蒲甘', '永珍', '萬象', '万象', '琅勃拉邦', '龍坡邦', '吳哥', '吴哥', '金邊', '金边', '暹粒'
   ];
   var ASIA14_EN = /\b(japan|tokyo|osaka|kyoto|hokkaido|okinawa|nagoya|fukuoka|sapporo|kobe|yokohama|nara|south korea|korea|seoul|busan|jeju|china|beijing|shanghai|guangzhou|shenzhen|xiamen|hong ?kong|macau|macao|vietnam|viet nam|hanoi|ho chi minh|saigon|da ?nang|nha trang|phu quoc|singapore|philippines|manila|cebu|boracay|bohol|palawan|indonesia|bali|jakarta|bintan|lombok|malaysia|kuala lumpur|penang|sabah|kota kinabalu|langkawi|malacca|melaka|myanmar|burma|yangon|bagan|thailand|bangkok|chiang mai|phuket|pattaya|krabi|koh samui|laos|vientiane|luang prabang|cambodia|phnom penh|siem reap|angkor|palau|maldives)\b/i;
+  /* 實際計價用的人壽地區（2026-12-08）：
+   * 目的地文字有寫、且判斷不是亞洲14國 → 一律「國外其他」（不含 OAA），
+   * 不受舊草稿／舊分享連結裡殘留的 lifeRegion=asia14 影響。
+   * 目的地空白，或目的地是亞洲14國 → 沿用報價上的 lifeRegion（保留手動選「國外其他」）。 */
+  function resolveLifeRegion(quote) {
+    var dest = String((quote && quote.destination) || '').trim();
+    var stored = quote && quote.lifeRegion;
+    if (dest && guessLifeRegion(dest) === 'other') return 'other';
+    if (stored === 'asia14' || stored === 'other') return stored;
+    return guessLifeRegion(dest);
+  }
+
   function guessLifeRegion(destination) {
     var d = String(destination || '');
     for (var i = 0; i < ASIA14.length; i++) if (d.indexOf(ASIA14[i]) >= 0) return 'asia14';
@@ -84,7 +96,7 @@
     }
     var days = Number(quote.days);
     var rateType = quote.lifeRateType || 'agency';
-    var region = quote.lifeRegion || guessLifeRegion(quote.destination);
+    var region = resolveLifeRegion(quote);
     var otherRegion = region === 'other';
     // 亞洲14國以外沒有 OAA 可投保；14國則依方案勾選（預設投保）
     var wantOaa = !otherRegion && !!life.oaa;
@@ -181,6 +193,7 @@
     metaU15: META_U15,
     ratesU15: RATES_U15,
     guessLifeRegion: guessLifeRegion,
+    resolveLifeRegion: resolveLifeRegion,
     lookupLifePremium: lookupLifePremium,
     oaaFee: oaaFee,
     OAA_BY_DAYS: OAA_BY_DAYS,

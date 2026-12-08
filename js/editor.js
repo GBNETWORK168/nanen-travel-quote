@@ -162,6 +162,14 @@
     if (!q.lifeRegion) {
       q.lifeRegion = (domesticDest ? 'asia14' : ((window.LIFE_RATES && LIFE_RATES.guessLifeRegion(q.destination)) || 'asia14'));
     }
+    // 舊草稿／舊分享連結：目的地已是非亞洲14國，但 lifeRegion 仍殘留 asia14 → 校正為 other，並關閉各方案 OAA
+    if (!domesticDest && window.LIFE_RATES && LIFE_RATES.resolveLifeRegion) {
+      var lrLoad = LIFE_RATES.resolveLifeRegion(q);
+      if (lrLoad === 'other' && q.lifeRegion !== 'other') {
+        q.lifeRegion = 'other';
+        q.plans.forEach(function (p) { if (p.life) p.life.oaa = false; });
+      }
+    }
     // 新排列：方案一單獨產險（不含人壽）；方案二／三預設含人壽（舊排列：方案一／二含人壽、方案三不含）
     q.plans.forEach(function (p, idx) {
       // 旅平卡專案預設檔次：雙實支＋醫療額度高方案最高、單獨產險方案最便宜（皆為涵蓋年齡之組合）
@@ -878,7 +886,13 @@
       }
     }
     if (k === 'lifeRegion') {
-      Q.plans.forEach(function (p) { if (p.life && p.life.enabled) p.life.oaa = (v === 'asia14'); });
+      // 目的地是非亞洲14國時，手動選「國外亞洲14國」也不提供 OAA
+      if (window.LIFE_RATES && LIFE_RATES.resolveLifeRegion && LIFE_RATES.resolveLifeRegion(Q) === 'other' && Q.lifeRegion !== 'other') {
+        Q.lifeRegion = 'other';
+        var lrSel = form.querySelector('[data-k="lifeRegion"]');
+        if (lrSel) lrSel.value = 'other';
+      }
+      Q.plans.forEach(function (p) { if (p.life && p.life.enabled) p.life.oaa = (Q.lifeRegion === 'asia14'); });
     }
     if (k === 'age' || k === 'startDate' || k === 'endDate' || k === 'ageBand' || k === 'lifeRegion' || k === 'lifeRateType' || k === 'destination' || k === 'schengen') {
       skipAutoOnce.life = {}; skipAutoOnce.prop = {};
