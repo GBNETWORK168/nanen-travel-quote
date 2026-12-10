@@ -107,6 +107,83 @@
     return host;
   }
 
+  /* ===== 匯出防跑版：網頁字型先載好、clone 固定字型、文字寬度對齊（同房產活化 PDF 修法 9758a70）===== */
+  var FONT_SPECS = ['400 16px "Noto Sans TC"', '500 16px "Noto Sans TC"', '600 16px "Noto Sans TC"', '700 16px "Noto Sans TC"', '800 16px "Noto Sans TC"'];
+  var EXPORT_FONT = '"Noto Sans TC","PingFang TC","Heiti TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif';
+  function withTimeout(pr, ms) {
+    return Promise.race([pr, new Promise(function (r) { setTimeout(r, ms); })]);
+  }
+  /** Google Fonts 依字元分段、用到才下載；擷取前把內容用到的字全部載好並等 fonts.ready */
+  function ensureFonts(doc, text) {
+    doc = doc || document;
+    var f = doc.fonts;
+    if (!f || typeof f.load !== 'function') return Promise.resolve();
+    var seen = {}, chars = '0123456789,.%+-−/()（）：:；;，。、！？「」『』～~—＝=×✈⚠ 萬元歲年月日天次人';
+    String(text || '').split('').forEach(function (ch) { if (!seen[ch]) { seen[ch] = 1; chars += ch; } });
+    var jobs = FONT_SPECS.map(function (spec) { return f.load(spec, chars).catch(function () { return []; }); });
+    return withTimeout(Promise.all(jobs).then(function () { return f.ready; }), 12000).catch(function () {});
+  }
+  /** 單行文字：用「實際繪圖字型」量出來比排版寬時，包進固定寬度容器並微縮字距，畫出來不會壓到右邊的字 */
+  function fitTextRuns(cloneDoc, root) {
+    if (!cloneDoc || !root) return 0;
+    var win = cloneDoc.defaultView;
+    if (!win) return 0;
+    var ctx = document.createElement('canvas').getContext('2d');
+    var walker = cloneDoc.createTreeWalker(root, 4, null);
+    var nodes = [], fixed = 0;
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (n) {
+      try {
+        var raw = n.nodeValue;
+        if (!raw || !raw.trim()) return;
+        var el = n.parentElement;
+        if (!el || /^(SCRIPT|STYLE|TEXTAREA|OPTION|NOSCRIPT)$/.test(el.tagName)) return;
+        if (el.closest && (el.closest('svg') || el.closest('[data-pdf-fit]'))) return;
+        var cs = win.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+        var rg = cloneDoc.createRange();
+        rg.selectNodeContents(n);
+        var rects = rg.getClientRects();
+        if (!rects.length) return;
+        var top0 = rects[0].top, oneLine = true, i;
+        for (i = 1; i < rects.length; i++) if (Math.abs(rects[i].top - top0) > 3 && rects[i].width > 1) { oneLine = false; break; }
+        if (!oneLine) return;
+        var domW = rg.getBoundingClientRect().width;
+        if (!(domW > 2)) return;
+        var text = raw.replace(/\s+/g, ' ').trim();
+        var len = Array.from(text).length;
+        if (!len) return;
+        ctx.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(' ');
+        var ls = parseFloat(cs.letterSpacing) || 0;
+        var drawW = ctx.measureText(text).width + ls * len;
+        var over = drawW - domW;
+        if (over <= 0.75 || over > drawW * 0.4) return;
+        var fs = parseFloat(cs.fontSize) || 16;
+        var newLs = ls - over / len;
+        if (newLs < -0.28 * fs) newLs = -0.28 * fs;
+        var span = cloneDoc.createElement('span');
+        span.setAttribute('data-pdf-fit', '1');
+        span.style.cssText = 'display:inline-block;white-space:nowrap;overflow:visible;vertical-align:baseline;' +
+          'width:' + domW.toFixed(2) + 'px;letter-spacing:' + newLs.toFixed(3) + 'px;';
+        n.parentNode.insertBefore(span, n);
+        span.appendChild(n);
+        fixed++;
+      } catch (e) {}
+    });
+    return fixed;
+  }
+  /** html2canvas onclone：clone 內固定字型堆疊、關閉 html2canvas 不支援的字型特性、文字寬度對齊 */
+  async function prepareClone(cloneDoc, root) {
+    await ensureFonts(cloneDoc, root ? root.textContent : '');
+    var css = cloneDoc.createElement('style');
+    css.textContent = '.sum-root,.sum-root *{font-family:' + EXPORT_FONT + '!important;font-variant-numeric:normal!important;font-feature-settings:normal!important}' +
+      '.sum-root,.sum-root *{animation:none!important;transition:none!important}';
+    (cloneDoc.head || cloneDoc.documentElement).appendChild(css);
+    var fixed = fitTextRuns(cloneDoc, root || cloneDoc.body);
+    try { (global.__exportFitLog = global.__exportFitLog || []).push(fixed); } catch (e) {}
+    return fixed;
+  }
+
   function downloadSummaryPng(quote, opts) {
     opts = opts || {};
     var only = (opts.only === 0 || opts.only) ? Number(opts.only) : null;
@@ -123,8 +200,9 @@
       if (img.complete && img.naturalWidth) return img.decode ? img.decode().catch(function () {}) : Promise.resolve();
       return new Promise(function (res) { img.onload = img.onerror = function () { res(); }; });
     }));
-    return ready.then(function () { return global.html2canvas(el, {
+    return ready.then(function () { return ensureFonts(document, el.textContent); }).then(function () { return global.html2canvas(el, {
       scale: 2,
+      onclone: function (doc, cloned) { return prepareClone(doc, cloned); },
       backgroundColor: '#f4f6f9',
       useCORS: true,
       logging: false,
@@ -150,5 +228,5 @@
     });
   }
 
-  global.TQ_SUMMARY = { downloadSummaryPng: downloadSummaryPng, buildSummaryHtml: buildSummaryHtml };
+  global.TQ_SUMMARY = { downloadSummaryPng: downloadSummaryPng, buildSummaryHtml: buildSummaryHtml, ensureFonts: ensureFonts };
 })(window);

@@ -150,9 +150,12 @@ body {
   .cov-label { font-size: 15px; }
 }
 @media print {
-  body { background: #fff; }
+  body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .plan-nav, .sample-banner { position: static; }
   .plan-card { break-inside: avoid; box-shadow: none; }
+  /* 列印（另存 PDF）：sticky／backdrop-filter 在列印時可能重複繪製或錯位 */
+  .hero, .notes-wrap, .site-footer { break-inside: avoid; }
+  * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 }
 
 .hero-schengen {
