@@ -15,7 +15,7 @@ window.SAMPLE_QUOTE = {
   "plans": [
     {
       "name": "方案一",
-      "tagline": "基本保障＋不便險",
+      "tagline": "基本保障＋基本不便險",
       "recommended": false,
       "life": {
         "enabled": false,
@@ -117,7 +117,7 @@ window.SAMPLE_QUOTE = {
     },
     {
       "name": "方案二",
-      "tagline": "雙實支保障＋不便險",
+      "tagline": "雙實支保障＋基本不便險",
       "recommended": false,
       "life": {
         "enabled": true,
@@ -219,7 +219,7 @@ window.SAMPLE_QUOTE = {
     },
     {
       "name": "方案三",
-      "tagline": "雙實支＋醫療額度高＋不便險",
+      "tagline": "雙實支＋醫療額度高＋高額不便險",
       "recommended": true,
       "life": {
         "enabled": true,

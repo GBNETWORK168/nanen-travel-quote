@@ -713,7 +713,7 @@
     h += '<details class="prop-advanced" style="margin-top:10px"><summary>進階（名稱／附約／細項／手改保費）</summary>';
     h += '<div class="grid g2" style="margin-top:8px">' +
       field('方案名稱', b + 'name', { type: 'text' }) +
-      field('副標', b + 'tagline', { type: 'text' }) +
+      field('副標', b + 'tagline', { type: 'text', ph: '空白＝自動' }) +
       '</div>';
     h += '<label class="check" style="margin-top:8px"><input type="checkbox" data-k="' + b + 'recommended"> 標示「推薦」</label>';
 
@@ -769,6 +769,8 @@
       else if (mSelF) v = selValue(Q.plans[Number(mSelF[1])], mSelF[2]);
       else if (k === 'birthdayCal') v = Q.birthdayCal || 'roc';
       else v = getPath(Q, k);
+      var mTagF = /^plans\.(\d+)\.tagline$/.exec(k);
+      if (mTagF && !TQ.isManualTagline(Q.plans[Number(mTagF[1])])) v = TQ.autoTagline(Q.plans[Number(mTagF[1])], Q);
       if (k === 'birthday') el.placeholder = (Q.birthdayCal === 'ad') ? '西元 1982/08/07 或 19820807' : '民國 71/08/07 或 710807';
       if (el.type === 'checkbox') el.checked = !!v;
       else el.value = (v === null || v === undefined) ? '' : v;
@@ -858,6 +860,9 @@
       if (el.tagName === 'SELECT' || el.type === 'number') el.value = String(v);
     }
     setPath(Q, k, v);
+    // 副標：手動改過 → 用手動值；清空 → 回到自動（2026-12-10）
+    var mTag = /^plans\.(\d+)\.tagline$/.exec(k);
+    if (mTag) Q.plans[Number(mTag[1])].taglineManual = String(v || '').trim() !== '';
 
     // 手動改保費 → 跳過自動覆寫
     var mLife = /^plans\.(\d+)\.life\.premium$/.exec(k);
@@ -1052,7 +1057,7 @@
         else add('ok', n + '：人壽保費已自動帶入。');
       }
       if (!(p.life && p.life.enabled)) add('ok', n + '：人壽不投保。');
-      var tg = p.tagline || '';
+      var tg = TQ.displayTagline(p, Q) || '';
       if ((p.property.enabled === false && /不便險/.test(tg)) || ((p.property.enabled === false || !(p.life && p.life.enabled)) && /雙實支/.test(tg))) {
         add('warn', n + '：副標「' + tg + '」與不投保的險種不符，請到「進階」修改副標。');
       }
@@ -1090,6 +1095,13 @@
     updateDomesticWarning();
     refreshDerived();
     TQ.renderQuote(scrubForSave(Q), preview);
+    // 副標欄：未手動覆寫時顯示自動副標（輸入中不覆寫）
+    Array.prototype.forEach.call(form.querySelectorAll('[data-k$=".tagline"]'), function (el) {
+      var m = /^plans\.(\d+)\.tagline$/.exec(el.getAttribute('data-k'));
+      if (!m || el === document.activeElement) return;
+      var pl = Q.plans[Number(m[1])];
+      if (pl && !TQ.isManualTagline(pl)) el.value = TQ.autoTagline(pl, Q);
+    });
     checks();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {

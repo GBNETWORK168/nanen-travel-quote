@@ -31,7 +31,7 @@
       h += '<div class="sum-card-h"><span class="sum-name">' + TQ.esc(plan.name || ('方案' + (idx + 1))) + '</span>';
       if (plan.recommended) h += '<span class="sum-badge">推薦</span>';
       h += '</div>';
-      h += '<div class="sum-tag">' + TQ.esc(TQ.displayTagline(plan)) + '</div>';
+      h += '<div class="sum-tag">' + TQ.esc(TQ.displayTagline(plan, quote)) + '</div>';
       if (c.child) {
         h += '<div class="sum-death"><div class="lab">' + (on ? '人壽兒童主約 MRC' : '意外身故・失能') + '</div><div class="val">' + (on ? TQ.esc(TQ.fmtYuan(L.mrc)) : '—') + '</div>';
         h += '<div class="br">' + TQ.niceText(on ? '兒童傷害醫療旅平險（未滿15足歲無 AT1）' : '未滿15足歲：產險兒童方案無身故・失能') + '</div></div>';
@@ -54,10 +54,10 @@
       function itemLi(it) {
         return '<li><span class="sum-iname">' + TQ.niceText(it.name) + '</span><span class="sum-iamt">' + (TQ.niceText(it.amount) || '—') + '</span></li>';
       }
-      var items = pOn ? (plan.inconvenience || []) : [];
+      var items = pOn ? TQ.sortInconvenience(plan.inconvenience || []) : [];
       h += '<div class="sum-blk sum-blk-inconv">';
       if (items.length) {
-        h += '<div class="sum-sec">不便險</div><ul class="sum-items">';
+        h += '<div class="sum-sec">' + TQ.esc(TQ.inconvenienceTitle(plan, quote)) + '</div><ul class="sum-items">';
         items.forEach(function (it) { h += itemLi(it); });
         h += '</ul>';
       }

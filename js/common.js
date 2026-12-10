@@ -459,7 +459,7 @@
     if (quote.sample) h += '<div class="card-sample">範例</div>';
     h += '<header class="plan-head"><div class="plan-title"><span class="plan-no">' + esc(plan.name || ('方案' + (idx + 1))) + '</span>' +
       (plan.recommended ? '<span class="reco-badge">推薦</span>' : '') + '</div>' +
-      '<div class="plan-tagline">' + esc(displayTagline(plan)) + '</div></header>';
+      '<div class="plan-tagline">' + esc(displayTagline(plan, quote)) + '</div></header>';
 
     if (c.child) {
       // 未滿15足歲：人壽無 AT1、產險兒童方案無身故失能 → 主框改顯示兒童主約
@@ -486,7 +486,7 @@
     h += '</section>';
 
     if (pOn) {
-      h += '<section class="inconv"><h3 class="sec-title">不便險（產險）</h3>' + itemList(plan.inconvenience) + '</section>';
+      h += '<section class="inconv"><h3 class="sec-title">' + esc(inconvenienceTitle(plan, quote)) + '（產險）</h3>' + itemList(sortInconvenience(plan.inconvenience)) + '</section>';
       h += '<section class="others"><h3 class="sec-title">其他產險保障</h3>' + itemList(plan.others) + '</section>';
     }
 
@@ -516,11 +516,143 @@
     });
   }
   function schengenBadge(quote) { return isCardQuote(quote) ? '申根／計劃三' : '申根／計畫二'; }
-  /** 產險不投保 → 副標去掉「不便險」字樣（資料保留，重新投保即恢復） */
-  function displayTagline(plan) {
+  /* ---------- 不便險分級（基本／高額）與排序（2026-12-10 銘旭）----------
+   * 分級：依該方案產險（preset）的意外身故失能保額；< 500 萬（200／300／100／兒童）＝基本不便險，≥ 500 萬＝高額不便險。
+   * 排序：比對資料中「基本級」（產險 < 500 萬的成人方案）與「高額級」（產險 ≥ 500 萬的方案）的不便險額度，
+   *       有差異的項目排前面、差異大的最上面（差異＝各金額數字的最大相對差）；相同的項目維持原本相對順序。 */
+  var INCONV_HIGH_MIN_WAN = 500;
+  function inconvPresetSets() {
+    var a = (global.PROPERTY_PRESETS && global.PROPERTY_PRESETS.plans) || [];
+    var b = (global.XKL_CARD_PRESETS && global.XKL_CARD_PRESETS.plans) || [];
+    return a.concat(b);
+  }
+  function inconvenienceTier(plan, quote) {
+    var prop = (plan && plan.property) || {};
+    if (prop.enabled === false) return '';
+    var pre = resolvePropertyPreset(prop, quote);
+    var wan = pre ? num(pre.deathWan) : 0;
+    if (!wan && !(pre && pre.child) && !isChildQuote(quote)) wan = num(prop.deathWan);
+    return wan >= INCONV_HIGH_MIN_WAN ? 'high' : 'basic';
+  }
+  function inconvenienceTitle(plan, quote) {
+    var t = inconvenienceTier(plan, quote);
+    return t === 'high' ? '高額不便險' : (t === 'basic' ? '基本不便險' : '不便險');
+  }
+  var _inconvDiffCache = null;
+  function inconvAmounts(s) {
+    var out = [], re = /(\d[\d,]*(?:\.\d+)?)\s*(萬|千)?/g, m;
+    s = String(s || '');
+    while ((m = re.exec(s))) {
+      var n = Number(m[1].replace(/,/g, ''));
+      if (m[2] === '萬') n *= 10000; else if (m[2] === '千') n *= 1000;
+      out.push(n);
+    }
+    return out;
+  }
+  function inconvKey(name) { return String(name || '').replace(/[\s　]/g, ''); }
+  /** 代表方案：基本級＝產險 300 萬（無則 < 500 萬中最大者）；高額級＝產險 500 萬（門檻本身） */
+  function inconvRepPreset(wantHigh) {
+    var list = inconvPresetSets().filter(function (p) { return !p.child && num(p.deathWan) > 0 && (p.inconvenience || []).length; });
+    var exact = list.filter(function (p) { return num(p.deathWan) === (wantHigh ? 500 : 300); });
+    if (exact.length) {
+      var pg = exact.filter(function (p) { return /^P1-G/.test(p.code || ''); });
+      return pg[0] || exact[0];
+    }
+    var side = list.filter(function (p) { return wantHigh ? num(p.deathWan) >= INCONV_HIGH_MIN_WAN : num(p.deathWan) < INCONV_HIGH_MIN_WAN; });
+    side.sort(function (x, y) { return wantHigh ? num(x.deathWan) - num(y.deathWan) : num(y.deathWan) - num(x.deathWan); });
+    return side[0] || null;
+  }
+  function inconvDiffScores() {
+    if (_inconvDiffCache) return _inconvDiffCache;
+    var scores = {}, order = {};
+    var bp = inconvRepPreset(false), hp = inconvRepPreset(true);
+    if (bp && hp) {
+      var hmap = {};
+      (hp.inconvenience || []).forEach(function (it) { hmap[inconvKey(it.name)] = String(it.amount || ''); });
+      (bp.inconvenience || []).forEach(function (it, i) {
+        var k = inconvKey(it.name);
+        order[k] = i;
+        var b = String(it.amount || ''), h = hmap[k];
+        if (h === undefined) return;
+        if (b.replace(/\s/g, '') === h.replace(/\s/g, '')) { scores[k] = 0; return; }
+        var bn = inconvAmounts(b), hn = inconvAmounts(h), n = Math.min(bn.length, hn.length), rel = 0;
+        for (var j = 0; j < n; j++) {
+          var mx = Math.max(bn[j], hn[j]);
+          if (mx > 0) rel = Math.max(rel, Math.abs(bn[j] - hn[j]) / mx);
+        }
+        scores[k] = rel || 0.001;
+      });
+    }
+    _inconvDiffCache = { scores: scores, order: order };
+    return _inconvDiffCache;
+  }
+  /** 有差異的項目排前面（差異大在上），相同項目維持原本相對順序；兩級卡片共用同一排序 */
+  function sortInconvenience(items) {
+    if (!items || items.length < 2) return items || [];
+    var d = inconvDiffScores();
+    return items.map(function (it, i) {
+      var k = inconvKey(it.name);
+      return { it: it, i: i, s: d.scores[k] || 0, o: d.order[k] !== undefined ? d.order[k] : 1000 + i };
+    }).sort(function (a, b) { return (b.s - a.s) || (a.o - b.o) || (a.i - b.i); })
+      .map(function (x) { return x.it; });
+  }
+
+  /* ---------- 副標自動組合（2026-12-10 銘旭）----------
+   * 1. 人壽、產險都投保 → 「雙實支」；只有一邊 → 「基本保障」。
+   * 2. 「醫療額度」＝意外醫療合計（人壽 MR／MRC＋產險傷害醫療）＋海外突發疾病住院合計（人壽 OH1＋產險住院）。
+   *    三案中最高者加「醫療額度高」；並列最高都加；三案相同都不加。只比較有投保的方案。
+   * 3. 產險有投保 → 結尾接「基本不便險」／「高額不便險」（依產險保額）。
+   * 雙實支的寫法沿用原本：有「醫療額度高」時寫「雙實支＋醫療額度高」，否則寫「雙實支保障」。
+   * 手動覆寫：編輯頁改過「副標」→ plan.taglineManual = true，改用手動值（空白＝回到自動）；
+   *           舊資料沒有旗標時，副標若是原本依位置寫死的字樣（或空白）視為自動，其餘視為手動。 */
+  var LEGACY_AUTO_TAGS = ['基本保障＋不便險', '雙實支保障＋不便險', '雙實支＋醫療額度高＋不便險',
+    '雙實支＋不便險', '基本保障', '雙實支保障', '雙實支＋醫療額度高'];
+  function isManualTagline(plan) {
+    if (!plan) return false;
+    if (plan.taglineManual === true) return String(plan.tagline || '').trim() !== '';
+    if (plan.taglineManual === false) return false;
+    var t = String(plan.tagline || '').replace(/\s/g, '').replace(/＋/g, '＋');
+    if (!t) return false;
+    var norm = t.replace(/(?:基本|高額)不便險/g, '不便險');
+    return LEGACY_AUTO_TAGS.indexOf(norm) < 0;
+  }
+  function medicalScore(plan, quote) {
+    var c = computePlan(plan, quote);
+    return (c.accidentMedical || 0) + (c.hospital || 0);
+  }
+  function planInsured(plan) {
+    var l = !!(plan && plan.life && plan.life.enabled);
+    var p = !(plan && plan.property && plan.property.enabled === false);
+    return l || p;
+  }
+  function autoTagline(plan, quote) {
+    var lifeOn = !!(plan && plan.life && plan.life.enabled);
+    var propOn = !(plan && plan.property && plan.property.enabled === false);
+    var parts = [];
+    var dual = lifeOn && propOn;
+    var high = false;
+    var plans = ((quote && quote.plans) || []).filter(planInsured);
+    if (plans.length > 1 && planInsured(plan)) {
+      var scores = plans.map(function (p) { return medicalScore(p, quote); });
+      var mx = Math.max.apply(null, scores), mn = Math.min.apply(null, scores);
+      high = mx > mn && medicalScore(plan, quote) === mx;
+    }
+    if (dual) parts.push(high ? '雙實支' : '雙實支保障');
+    else parts.push('基本保障');
+    if (high) parts.push('醫療額度高');
+    if (propOn) parts.push(inconvenienceTitle(plan, quote));
+    return parts.join('＋');
+  }
+  /** 產險不投保 → 手動副標去掉「不便險」字樣（資料保留，重新投保即恢復） */
+  function displayTagline(plan, quote) {
+    if (!isManualTagline(plan)) return autoTagline(plan, quote);
     var t = String((plan && plan.tagline) || '');
-    if (!(plan && plan.property && plan.property.enabled === false)) return t;
-    t = t.replace(/\s*[＋+、,，／\/&＆]\s*不便險(?:[（(][^）)]*[）)])?/g, '').replace(/不便險(?:[（(][^）)]*[）)])?\s*[＋+、,，／\/&＆]\s*/g, '').replace(/不便險/g, '').trim();
+    if (!(plan && plan.property && plan.property.enabled === false)) {
+      var lab = inconvenienceTitle(plan, quote);
+      if (lab !== '不便險') t = t.replace(/(?:基本|高額)?不便險/g, lab);
+      return t;
+    }
+    t = t.replace(/\s*[＋+、,，／\/&＆]\s*(?:基本|高額)?不便險(?:[（(][^）)]*[）)])?/g, '').replace(/(?:基本|高額)?不便險(?:[（(][^）)]*[）)])?\s*[＋+、,，／\/&＆]\s*/g, '').replace(/(?:基本|高額)?不便險/g, '').trim();
     return t;
   }
   function renderNotes(quote) {
@@ -956,7 +1088,7 @@
     AGE_BANDS: AGE_BANDS, ageInfo: ageInfo, isChildQuote: isChildQuote, childOh1Wan: childOh1Wan,
     lifeRegionOf: lifeRegionOf, effectiveOaa: effectiveOaa,
     CHILD_MRC_WAN: CHILD_MRC_WAN, CHILD_OH1_OPTIONS: CHILD_OH1_OPTIONS, propertyAgeCheck: propertyAgeCheck,
-    isCardQuote: isCardQuote, renderNotes: renderNotes, displayTagline: displayTagline, schengenBadge: schengenBadge, cardPresets: cardPresets, cardPresetByCombo: cardPresetByCombo, cardDefaultCombo: cardDefaultCombo,
+    isCardQuote: isCardQuote, renderNotes: renderNotes, displayTagline: displayTagline, inconvenienceTier: inconvenienceTier, inconvenienceTitle: inconvenienceTitle, sortInconvenience: sortInconvenience, inconvDiffScores: inconvDiffScores, autoTagline: autoTagline, isManualTagline: isManualTagline, medicalScore: medicalScore, schengenBadge: schengenBadge, cardPresets: cardPresets, cardPresetByCombo: cardPresetByCombo, cardDefaultCombo: cardDefaultCombo,
     cardAddonQuote: cardAddonQuote, CARD_SOURCE: CARD_SOURCE,
     BRAND: BRAND, renderBrand: renderBrand,
     renderQuote: renderQuote, renderPlanCard: renderPlanCard, premiumParts: premiumParts, premiumFormula: premiumFormula, covSource: covSource, planNothingInsured: planNothingInsured, titleFor: titleFor, esc: esc, niceText: niceText
